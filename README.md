@@ -1,95 +1,81 @@
 # Meta Lead Ads → React Native
 
-A small proof of concept: submit a test form in Meta's Lead Ads Testing Tool and the lead appears in the open Expo app.
+When someone submits a Meta lead form, the lead shows up right away in the app that's already open on the phone.
 
 ## How it works
 
-1. Meta sends a signed leadgen webhook to the backend with a lead ID.
-2. The backend checks Meta's SHA-256 signature, acknowledges the webhook, then requests that lead's fields from the Graph API using the Page access token.
-3. The backend emits the returned name, email, phone number, and timestamp over Socket.IO. The open app adds the lead to the top of its list.
-4. Socket.IO reconnects if the app's connection drops. The server also keeps the latest 50 leads in memory and sends them when an app connects.
+1. A lead is submitted (I used Meta's Lead Ads Testing Tool).
+2. Meta sends a webhook to my backend with the lead ID.
+3. The backend checks the signature, then gets the lead details (name, email, phone) from the Graph API.
+4. The backend sends the lead to the app over Socket.IO.
+5. The app adds it to the top of the list.
 
-The Page token and app secret stay on the backend. The phone only connects to the backend URL.
+```
+Meta form → webhook → backend → Graph API → Socket.IO → app
+```
 
-## Assumptions and scope
+## Folders
 
-- The integration uses a Meta Page and Instant Form that the developer can access, and the Meta Lead Ads Testing Tool is used for submissions. No live ads are needed.
-- The backend runs on a public HTTPS URL so Meta can reach its webhook. For a local demo, expose port 3000 with ngrok.
-- The phone and backend can reach each other. Use your computer's LAN address for a local phone, or a public HTTPS URL; localhost on a phone points to the phone itself.
-- This demo holds up to 50 recent leads in server memory. They are cleared when the server restarts. It does not store or backfill leads.
-- The webhook is acknowledged before the Graph API fetch finishes, to return promptly to Meta. A failed fetch is logged; durable retries and storage are outside this PoC.
-- Development mode test leads work for the app/Page roles and permissions configured in Meta. A Page token with lead retrieval access and a subscribed Page are required.
-- The sample is for a controlled demo. It has no user sign-in or persistent database.
+- `backend/` - Node + Express + Socket.IO
+- `app/` - Expo (React Native) app
 
-## Requirements
-
-- Node.js 20+
-- ngrok (or another public HTTPS tunnel)
-- Expo Go on an Android/iOS phone, or an Android/iOS simulator
-- A Meta developer app with the Webhooks product, a Page, and an Instant Form
-
-## Configure and run
+## Running it
 
 ### Backend
 
-~~~sh
+```
 cd backend
 npm install
-~~~
-
-If backend/.env does not exist yet, create it from the sample:
-
-~~~sh
 cp .env.example .env
-~~~
-
-Fill these values in backend/.env:
-
-| Variable | Purpose |
-| --- | --- |
-| PORT | HTTP port (defaults to 3000) |
-| APP_SECRET | App secret from Meta app settings; used to verify webhook signatures |
-| PAGE_ACCESS_TOKEN | Page token with leads_retrieval and pages_manage_metadata access |
-| VERIFY_TOKEN | A string you choose and enter in Meta's webhook setup |
-| GRAPH_API_VERSION | Optional Graph API version (defaults to v27.0) |
-
-Start the server in one terminal:
-
-~~~sh
 npm start
-~~~
+```
 
-In a second terminal, expose it:
+Fill in `.env`:
 
-~~~sh
+- `APP_SECRET` - from Meta app settings
+- `PAGE_ACCESS_TOKEN` - Page token with `leads_retrieval`
+- `VERIFY_TOKEN` - any string, same one you put in the Meta webhook setup
+- `PORT` - 3000
+
+Then in another terminal:
+
+```
 ngrok http 3000
-~~~
+```
 
-In the Meta developer dashboard, configure **Webhooks → Page** with the tunnel's https://.../webhook URL and the same verify token. Subscribe to leadgen, then subscribe the app to the Page using its Page access token and pages_manage_metadata permission. See [Meta's Webhooks for Leads guide](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/webhooks-for-leadgen/) for the Page subscription steps.
+### Meta setup
 
-### React Native app
+- Webhooks → Page → callback `https://<ngrok-url>/webhook` + verify token
+- Subscribe to `leadgen`
+- Subscribe the app to the Page (`POST /{page-id}/subscribed_apps?subscribed_fields=leadgen`)
 
-Create app/.env with the address the phone should use:
+### App
 
-~~~sh
-EXPO_PUBLIC_SERVER_URL=https://your-ngrok-host
-~~~
+Create `app/.env`:
 
-For a local network, use http://YOUR_COMPUTER_LAN_IP:3000 instead. On a phone, localhost points to the phone itself. Restart Expo after changing this value.
+```
+EXPO_PUBLIC_SERVER_URL=https://<ngrok-url>
+```
 
-~~~sh
+```
 cd app
 npm install
 npx expo start
-~~~
+```
 
-Open the app and leave the **New leads** screen visible.
+Open it in Expo Go. Header should say LIVE.
 
-### Submit a test lead
+### Test
 
-Open [Meta's Lead Ads Testing Tool](https://developers.facebook.com/tools/lead-ads-testing/), select the Page and form, then create a test lead. The lead should appear in the app without touching the device.
+Go to https://developers.facebook.com/tools/lead-ads-testing, pick the Page and form, click Create lead. It shows up in the app.
 
-## Demo notes
+## Assumptions
 
-For the live demonstration, start with the app already open, submit one test lead in Meta's tool, and capture the lead appearing on the phone. The app shows the most recent 50 leads while the backend stays running.
-
+- Leads come from the Lead Ads Testing Tool, no real ads.
+- Backend is exposed with ngrok so Meta can reach it.
+- Leads are kept in memory (last 50). Restarting the server clears them.
+- One Page, one form.
+- No login or database. It's just a PoC.
+- The Meta app had to be switched to Live mode. In development mode Meta only sends test webhooks from the dashboard, not real leads.
+- The Page had to be added to a business portfolio and given Leads Access for my user and the app, otherwise the webhook stays pending.
+- Phone and laptop need to be on a network where they can see each other (I used my phone hotspot).
